@@ -65,7 +65,7 @@ flowchart LR
 線上版直接開 https://breaking-doodles.github.io/doodle-motion/ 。要在自己電腦上開發，需要 **Node.js 20 以上**，不用安裝套件。
 
 ```powershell
-npm start    # 本機預覽，開啟 http://127.0.0.1:4189/doodle-motion/
+npm start    # 本機預覽，開啟 http://127.0.0.1:4192/doodle-motion/
 npm test     # 執行全部單元與網站檢查
 ```
 
@@ -83,6 +83,9 @@ doodle-motion/
 ├── gif-worker.js        # Web Worker 背景編碼入口
 ├── draw.js              # 透明底畫圖板（滑鼠、觸控、觸控筆）
 ├── app.js               # 四步驟流程、進度、存檔與分享
+├── image-decode.js      # 讀圖片尺寸與方向，大圖先縮小
+├── gif-export.js        # 做 GIF 的流程：取消、備援、減色重做
+├── page-history.js      # 返回鍵與步驟紀錄
 ├── index.html           # 頁面與連結分享 meta 標籤
 ├── 404.html             # 找不到頁面
 ├── styles/              # 共用元件 kit.css、本工具樣式 tool.css
