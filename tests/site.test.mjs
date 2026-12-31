@@ -50,3 +50,13 @@ test("樣式引用的圖片和字體都存在", () => {
     }
   }
 });
+
+test("乖乖彩蛋圖檔存在、首頁吉祥物區可連點且不使用 fetch", () => {
+  assert.ok(existsSync(url("assets/mascots/snack-bag.svg")));
+  const css = read("styles/tool.css");
+  const heroRule = css.match(/\.hero-motion\s*\{([^}]*)\}/)?.[1] ?? "";
+  assert.doesNotMatch(heroRule, /pointer-events:\s*none/);
+  assert.match(heroRule, /user-select:\s*none/);
+  assert.match(heroRule, /touch-action:\s*manipulation/);
+  assert.doesNotMatch(read("app.js"), /\bfetch\s*\(/);
+});
