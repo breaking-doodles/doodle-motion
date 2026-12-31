@@ -1,14 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  MAX_GIF_BYTES,
-  REDUCED_MAX_COLORS,
-  computeBitmapResizePlan,
-  createPageHistory,
-  decodeImageWithResize,
-  parseImageHeader,
-  runGifExportPipeline,
-} from "../app.js";
+import { MAX_GIF_BYTES, REDUCED_MAX_COLORS, runGifExportPipeline } from "../gif-export.js";
+import { computeBitmapResizePlan, decodeImageWithResize, parseImageHeader } from "../image-decode.js";
+import { createPageHistory } from "../page-history.js";
 
 function makeFakeFrames(count = 4, byteLen = 64) {
   return Array.from({ length: count }, (_, i) => ({

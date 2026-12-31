@@ -36,5 +36,5 @@
 - CSP 照吉祥物合照，加上 `worker-src 'self'`，`connect-src 'none'`。
 
 ## 檔案
-`motions.js`（動作純函式）、`gif.js`（編碼器，不碰 DOM）、`gif-worker.js`、`scene.js`（繪圖）、`draw.js`（畫圖板）、`app.js`、`index.html`、`styles/tool.css`、`tests/*.test.mjs`。
+`motions.js`（動作純函式）、`gif.js`（編碼器，不碰 DOM）、`gif-worker.js`、`scene.js`（繪圖）、`draw.js`（畫圖板）、`image-decode.js`（讀圖與縮圖）、`gif-export.js`（做 GIF 的流程）、`page-history.js`（返回鍵）、`app.js`、`index.html`、`styles/tool.css`、`tests/*.test.mjs`。
 測試要有：動作首尾相接、數值有限；GIF 用測試內自己寫的解碼器還原後像素正確（含超過 4096 個代碼的大圖）。
