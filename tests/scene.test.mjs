@@ -1,3 +1,4 @@
+// 測試 scene.js 的裁邊、貼紙與安全區，也搭配 draw.js 的色票和 motions.js 的動作檢查場景。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -97,6 +98,7 @@ test("場景繪圖支援全部動作與背景，字標不旋轉不變形", () =>
   const starAsset = { tag: "starburst" };
   const fakeArtwork = { canvas: { tag: "art" }, width: 200, height: 160 };
 
+  // 模擬畫布儲存和還原角度的過程，檢查畫字標時是否還留著角色的旋轉。
   let rotateCount = 0;
   const wordmarkDraws = [];
   const ctx = {
@@ -193,6 +195,7 @@ test("不支援 roundRect 時自動改用 arcTo，字標與照片貼紙皆可繪
   assert.equal(ops.filter((o) => o[0] === "arcTo").length, 4, "字標底板應改用 arcTo 畫圓角");
 
   // 模擬沒有 roundRect 的畫布建立照片貼紙
+  // 暫時替換建立畫布的介面。即使測試失敗，也要在 finally 還原，避免影響其他測試。
   const prevDoc = globalThis.document;
   let stickerArcToCalls = 0;
   globalThis.document = {

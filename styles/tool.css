@@ -1,4 +1,5 @@
 /* 亂入中塗鴉動起來：沿用 kit.css 元件，加上本工具的版面與展覽動態感。 */
+/* 目錄｜共用版面 → 首頁 → 狀態提示 → 操作頁 → 畫布與預覽 → 控制區 → 完成頁 → 窄手機 → 桌機 → 減少動態 */
 body {
   text-align: center;
 }
@@ -6,6 +7,7 @@ p {
   margin: 0;
 }
 
+/* 共用版面。先用一般視窗高度，支援 dvh 時再跟著手機網址列的收合調整。 */
 main {
   --vh: 100vh;
   display: grid;
@@ -68,6 +70,7 @@ main.kit-stage {
   font-size: clamp(15px, 3.9vw, 20px);
 }
 
+/* 首頁角色動畫只用 CSS。作品預覽和 GIF 的動作另由 motions.js 計算。 */
 .hero-motion {
   position: relative;
   width: min(100vw, 520px);
@@ -164,6 +167,7 @@ main.kit-stage {
   border-radius: var(--radius-md);
   border: 1.5px solid var(--charcoal);
 }
+/* 沒有訊息時移出格線，避免留下空白列。元素仍留在頁面上，供 app.js 更新提示。 */
 .status-msg:empty {
   position: absolute;
   width: 1px;
@@ -192,6 +196,7 @@ main:not(.kit-stage) {
   width: min(100%, 500px);
 }
 
+/* 頂端工具列。左右欄等寬，各留至少 44px，讓中間的標題或版型選項保持置中。 */
 .top-bar {
   display: grid;
   grid-template-columns: minmax(44px, 1fr) auto minmax(44px, 1fr);
@@ -253,6 +258,7 @@ main:not(.kit-stage) {
   width: 100%;
 }
 
+/* 白底畫在外框，畫布本身保持透明。從視窗高度扣掉 310px，替上下工具留空間。 */
 .draw-board {
   position: relative;
   width: min(100%, 420px, calc(var(--vh) - 310px));
@@ -267,6 +273,7 @@ main:not(.kit-stage) {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
+/* 手指在畫布上移動時交給 draw.js 畫線，避免瀏覽器把筆畫當成捲動手勢。 */
 #draw-canvas {
   display: block;
   width: 100%;
@@ -290,6 +297,7 @@ main:not(.kit-stage) {
   opacity: 0;
 }
 
+/* app.js 切換版型時會更新寬高比。扣掉控制區的 390px 後，用剩餘高度和比例換算寬度。 */
 .stage-frame {
   --ratio: 1;
   position: relative;
@@ -314,6 +322,7 @@ main:not(.kit-stage) {
   aspect-ratio: auto;
   background: var(--white);
 }
+/* 手機橫放時可用高度很小。把高度上限維持在至少 180px，避免成品縮到看不見。 */
 .stage-frame.is-result img {
   width: auto;
   max-width: 100%;
@@ -381,6 +390,7 @@ main:not(.kit-stage) {
   box-shadow: 0 0 0 1.5px var(--charcoal);
 }
 
+/* 筆刷與橡皮擦。空間不足時工具可以換行。 */
 .tool-row {
   display: flex;
   flex-wrap: wrap;
@@ -409,6 +419,7 @@ main:not(.kit-stage) {
   font-size: 15px;
 }
 
+/* 復原、清空與確認列。清空會連筆畫紀錄一起清掉。 */
 .history-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -523,6 +534,7 @@ main:not(.kit-stage) {
   rotate: 45deg;
 }
 
+/* 製作 GIF 的按鈕、進度條與取消操作。 */
 .make-btn {
   width: 100%;
   min-height: 54px;
@@ -702,6 +714,7 @@ progress {
   }
 }
 
+/* 減少動態。這裡停用首頁動畫，畫布預覽的播放狀態由 app.js 處理。 */
 @media (prefers-reduced-motion: reduce) {
   .bezier,
   .clip,

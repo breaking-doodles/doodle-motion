@@ -1,7 +1,9 @@
+// 用模擬畫布測試 draw.js 的筆跡、橡皮擦與復原，並比對即時繪圖和重畫的結果。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BRUSH_SIZES, DRAW_COLORS, createDrawingPad } from "../draw.js";
 
+// 同時記錄繪圖指令和像素。只沿線條中心取樣，沒有模擬實際筆寬和邊緣柔化效果。
 function createMockCanvas(width = 200, height = 100) {
   const pixels = new Uint8ClampedArray(width * height * 4);
   const listeners = new Map();
@@ -245,6 +247,7 @@ test("即時繪圖與復原重畫的像素與繪圖指令完全一致", () => {
   canvas.emit("pointermove", { clientX: 125, clientY: 70 });
   canvas.emit("pointerup", { clientX: 150, clientY: 30 });
 
+  // 重畫會改寫同一份像素陣列，先複製第一筆的結果才能在復原後比對。
   const pixelsAfterFirst = new Uint8ClampedArray(pixels);
   // 排除落筆當下的初始點（由首段 lineTo 的圓形端點覆蓋），比對所有線段與曲線指令。
   const liveCurveOps = getSegments().filter((op) => op.type !== "dot");

@@ -1,8 +1,10 @@
+// 把 gif.js 的成品解碼後逐格比對，也用 scene.js 的品牌色檢查減色結果。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { encodeGif, encodeGifAsync, lzwEncode } from "../gif.js";
 import { BRAND_ANCHOR_COLORS } from "../scene.js";
 
+// 目錄｜解碼與合成 → 建立測試畫格 → 像素與字典重置 → 品牌色與檔案大小 → 非同步與取消 → 減色重編
 /** 獨立實作的 GIF89a 解碼器，用來驗證編碼器輸出是否標準且像素正確。 */
 function decodeGif(bytes) {
   let pos = 0;
@@ -17,6 +19,7 @@ function decodeGif(bytes) {
     for (let i = 0; i < n; i++) s += String.fromCharCode(bytes[pos++]);
     return s;
   };
+  // 子區塊開頭是長度，遇到 0 就結束。只串接中間的資料，讓跨區塊的代碼也能連續讀取。
   const readSubBlocks = () => {
     const chunks = [];
     let total = 0;
@@ -149,6 +152,7 @@ function decodeGif(bytes) {
         const code = readCode();
         if (code === eoiCode) break;
         if (code === clearCode) {
+          // 每格開頭本來就有清除碼。只計算後續重置，才能確認大圖真的用滿字典。
           if (seenInitialClear) clearResetCount++;
           seenInitialClear = true;
           codeSize = minCodeSize + 1;
@@ -162,12 +166,14 @@ function decodeGif(bytes) {
         if (code < nextCode) {
           cur = code;
         } else if (code === nextCode && prevCode !== -1) {
+          // 解碼端剛好還沒建好這一碼時，用上一串加上它的第一個色號還原。
           stack[len++] = firstChar[prevCode];
           cur = prevCode;
         } else {
           throw new Error(`無效的 LZW 代碼：${code}（nextCode=${nextCode}）`);
         }
 
+        // 從尾端沿著前綴往回找，得到的色號順序相反，所以稍後要倒著讀。
         while (cur >= clearCode) {
           stack[len++] = suffix[cur];
           cur = prefix[cur];
@@ -193,6 +199,7 @@ function decodeGif(bytes) {
 
       assert.equal(outPos, w * h, "解碼出的像素數量與區塊尺寸不符");
 
+      // 透明色號沿用上一格的像素。每格合成後都要複製畫布，才不會改到先前的結果。
       // 合成到畫布
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {

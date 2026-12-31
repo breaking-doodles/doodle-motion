@@ -1,4 +1,5 @@
 /** 步驟的瀏覽紀錄：系統返回鍵和站內返回鍵一致，不重複堆疊紀錄。不碰畫面，換頁時呼叫 onShowPage。 */
+// app.js 用 resolvePage 檢查作品或成品還在不在，再由 onShowPage 切換畫面。
 
 /**
  * 管理四個步驟的瀏覽紀錄，讓手機的返回鍵和畫面上的返回鍵走同一條路。
@@ -13,6 +14,7 @@ export function createPageHistory({
   const session = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   let currentPage = "home";
   let depth = 0;
+  // 瀏覽器稍後才送出 popstate。等待時擋住重複點擊，並記住切頁後要聚焦的按鈕。
   let pendingBack = false;
   let pendingFocus = "";
 
@@ -104,6 +106,7 @@ export function createPageHistory({
       currentPage = fallbackPage;
       onShowPage(fallbackPage, { focusSelector });
     },
+    // 畫圖和選圖經過的步驟數不同。依實際深度一次退回首頁，避免多加一筆首頁紀錄。
     resetToHome(focusSelector = "") {
       if (depth > 0 && typeof historyObj?.go === "function") {
         if (pendingBack) return;

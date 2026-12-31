@@ -1,9 +1,11 @@
+// 在 Node.js 模擬瀏覽器，測試 gif-export.js 的取消與備援、image-decode.js 的縮圖和 page-history.js 的返回流程。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MAX_GIF_BYTES, REDUCED_MAX_COLORS, runGifExportPipeline } from "../gif-export.js";
 import { computeBitmapResizePlan, decodeImageWithResize, parseImageHeader } from "../image-decode.js";
 import { createPageHistory } from "../page-history.js";
 
+// 目錄｜模擬畫格、檔頭與瀏覽紀錄 → 取消與備援 → 減色 → 照片方向 → 返回鍵
 function makeFakeFrames(count = 4, byteLen = 64) {
   return Array.from({ length: count }, (_, i) => ({
     rgba: new Uint8ClampedArray(byteLen),
@@ -11,6 +13,7 @@ function makeFakeFrames(count = 4, byteLen = 64) {
   }));
 }
 
+// 真的轉移緩衝區，讓原本的畫格無法再讀取，模擬資料已交給 Worker 的情況。
 function detachFrames(frames) {
   for (const f of frames) {
     if (f.rgba.buffer.byteLength > 0) {
@@ -19,6 +22,7 @@ function detachFrames(frames) {
   }
 }
 
+// PNG 和 JPEG 都只組出讀取尺寸與方向所需的檔頭，測試不需要完整照片。
 function makePngHeader(width, height) {
   const bytes = new Uint8Array(24);
   bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
@@ -95,6 +99,7 @@ function makeFakeFile(bytes) {
   };
 }
 
+// 用陣列模擬瀏覽紀錄。這裡前進或後退會立刻觸發 popstate，測試可直接檢查目前頁面。
 function createMockHistoryEnv() {
   const stack = [{ state: null }];
   let idx = 0;

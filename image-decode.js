@@ -30,6 +30,7 @@ function parseTiffOrientation(bytes, view, tiffStart, limitEnd) {
     return 1;
   }
   if (view.getUint16(tiffStart + 2, little) !== 42) return 1;
+  // 目錄位置從 TIFF 區塊開頭算起。檔案可能只讀了一部分，每次取值前都要確認範圍。
   const ifdOffset = view.getUint32(tiffStart + 4, little);
   const ifdPos = tiffStart + ifdOffset;
   if (ifdPos + 2 > limitEnd) return 1;
@@ -119,6 +120,7 @@ export function parseImageHeader(input) {
             foundExif = true;
             break;
           }
+          // WebP 區塊的資料長度若是奇數，後面會多補一個位元組。
           pos = dataEnd + (size & 1);
         }
         if (!foundExif) return null;
@@ -175,6 +177,7 @@ export function parseImageHeader(input) {
 /** 依圖片尺寸與 EXIF 方向產生 createImageBitmap 的縮圖選項（只縮長邊、不放大）。 */
 export function computeBitmapResizePlan(info, maxSide = MAX_IMAGE_SIDE) {
   if (!info || !info.width || !info.height) return null;
+  // EXIF 方向 5 到 8 會讓寬高對調，要照轉正後的尺寸判斷哪一邊比較長。
   const swapped = info.orientation >= 5 && info.orientation <= 8;
   const orientedW = swapped ? info.height : info.width;
   const orientedH = swapped ? info.width : info.height;
@@ -221,6 +224,7 @@ export async function decodeImageWithResize(
   let plan = null;
   if (createBitmap && typeof file?.slice === "function") {
     try {
+      // 先讀前 256 KiB。資料不夠判斷尺寸時，仍可交給瀏覽器解碼整張圖。
       const headerBuf = await file.slice(0, 262144).arrayBuffer();
       plan = computeBitmapResizePlan(parseImageHeader(headerBuf), maxSide);
     } catch {
