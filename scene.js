@@ -1,6 +1,8 @@
 // 預覽與 GIF 輸出共用的場景繪圖、圖片整理與安全區計算。
+// app.js 傳入作品和版型，這裡再向 motions.js 取得每個角色的位置和動作。
 import { sampleMotion } from "./motions.js";
 
+// 目錄｜版型與素材 → 裁邊與貼紙 → 安全區配置 → 背景 → 繪製畫格
 export const FORMATS = {
   post: {
     id: "post",
@@ -30,6 +32,7 @@ export const BACKGROUNDS = [
   { id: "charcoal", name: "炭灰", color: "#414141" },
 ];
 
+// app.js 把這些 RGB 值交給 gif.js，減色時優先保留取樣中有接近色的品牌色。
 export const BRAND_ANCHOR_COLORS = [
   [64, 194, 194],   // --teal #40c2c2
   [246, 248, 247],  // --mist #f6f8f7
@@ -44,6 +47,7 @@ export const BRAND_ANCHOR_COLORS = [
   [255, 255, 255],  // --white #ffffff
 ];
 
+// 字標和兩隻吉祥物的寬高比。排版時指定一邊，另一邊依比例換算。
 export const WORDMARK_RATIO = 413 / 151;
 export const BEZIER_RATIO = 171 / 149;
 export const CLIPDROP_RATIO = 277 / 124;
@@ -141,6 +145,7 @@ export function prepareArtwork(source, { isDrawing = false, maxSide = 1024 } = {
   const bounds = findOpaqueBounds(imgData.data, scaledW, scaledH);
   if (!bounds) return null;
 
+  // 先用裁邊前的整張圖判斷，才看得到原本的透明區。手繪作品一律保留透明底。
   const isSticker = !isDrawing && detectOpaquePhoto(imgData.data, scaledW, scaledH);
   const pad = isSticker ? 0 : 2;
   const cx = Math.max(0, bounds.x - pad);
@@ -225,12 +230,14 @@ export function computeSceneLayout(format, showWordmark = true) {
   };
 
   const contentTop = safeTop;
+  // 開啟字標時，主角區域到字標底板上方 12 像素為止。關閉時可用到安全區底部。
   const contentBottom = showWordmark ? pillY - 12 : safeBottom;
   const contentHeight = contentBottom - contentTop;
 
   const centerX = width / 2;
   const centerY = contentTop + contentHeight * 0.5;
   const stageW = width;
+  // 垂直位移最多以畫面寬度為基準，避免同一個動作換到直式限動後跳得太高。
   const stageH = Math.min(contentHeight, width);
   const subjectMaxSize = Math.round(Math.min(width * 0.54, contentHeight * 0.54));
 
@@ -396,6 +403,7 @@ export function renderScene(ctx, {
     const drawW = artwork.width * fitScale;
     const drawH = artwork.height * fitScale;
 
+    // 每個分身都要各自儲存和還原畫布狀態，才不會把旋轉、縮放或透明度帶到下一個角色。
     for (const item of items) {
       if (item.opacity <= 0.001) continue;
       ctx.save();

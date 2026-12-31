@@ -1,3 +1,4 @@
+// 直接讀取 index.html、樣式和腳本，離線檢查站內資源、分享預覽圖與手機版面。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -6,6 +7,7 @@ const url = (name) => new URL(`../${name}`, import.meta.url);
 const read = (name) => readFileSync(url(name), "utf8");
 const html = read("index.html");
 
+// 正規表示式會連註解一起掃描。說明檔案用途時，避免寫出完整的引用語法。
 test("頁面引用的檔案都存在，沒有外部資源", () => {
   for (const [, ref] of html.matchAll(/\b(?:href|src)="([^"#][^"]*)"/g)) {
     if (ref.startsWith("/doodle-portal/") || /^https:\/\/www\.(instagram|facebook)\.com\/nyustdmd\/?$/i.test(ref)) continue; // 社群連結
@@ -28,6 +30,7 @@ test("分享標籤和 1200 × 630 預覽圖都在", () => {
   assert.ok(html.includes('property="og:title" content="亂入中塗鴉動起來"'));
   const png = readFileSync(url("assets/share.png"));
   assert.equal(png.toString("ascii", 1, 4), "PNG");
+  // PNG 檔頭從第 16 和 20 個位元組偏移處分別記錄寬和高，各占四個位元組。
   assert.equal(png.readUInt32BE(16), 1200);
   assert.equal(png.readUInt32BE(20), 630);
 });

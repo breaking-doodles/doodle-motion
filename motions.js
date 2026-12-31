@@ -1,12 +1,15 @@
 // 六種首尾相接的循環動作（純函式）。輸入進度 t ∈ [0, 1]，回傳一組或多組變形參數。
+// app.js 依清單順序建立按鈕。scene.js 把 x、y 乘上舞台寬高，旋轉角度用弧度。
 
 const TWO_PI = Math.PI * 2;
 
+// 把進度折回同一圈。JavaScript 的負數取餘數後可能仍是負數，所以要再加一圈取餘數。
 function wrap(t) {
   if (!Number.isFinite(t)) return 0;
   return ((t % 1) + 1) % 1;
 }
 
+// 亂入時先衝過中心再回來，離場時用下方的 easeInBack 先往反方向退一點。
 function easeOutBack(p) {
   const c1 = 1.35;
   const c3 = c1 + 1;
@@ -20,12 +23,14 @@ function easeInBack(p) {
   return c3 * p * p * p - c1 * p * p;
 }
 
+// 心跳的單次脈搏。中心值是 1，離中心達到 half 就降到 0。
 function bump(p, center, half) {
   const d = Math.abs(p - center);
   if (d >= half) return 0;
   return 0.5 * (1 + Math.cos((Math.PI * d) / half));
 }
 
+// 一次彈跳的前 24% 用來落地壓扁，其餘時間走拋物線。地面基準 0.13 也用在 scene.js 的影子。
 function bounceWave(p) {
   const contact = 0.24;
   if (p < contact) {
@@ -75,6 +80,7 @@ export function wobble(t) {
   }];
 }
 
+// 循環交界時主角會從右邊換到左邊。頭尾各留 5% 的時間完全透明，藏住換邊的瞬間。
 export function intrude(t) {
   const u = wrap(t);
   if (u < 0.05) {
@@ -152,6 +158,7 @@ export function heartbeat(t) {
   }];
 }
 
+// 每個分身以 bx、by 為基準位置。phase 把進度錯開，讓分身輪流起跳。
 const CLONE_LAYOUT = [
   { bx: -0.26, by: -0.15, scale: 0.38, phase: 0.0, tilt: -0.08 },
   { bx: 0.26, by: -0.15, scale: 0.38, phase: 0.5, tilt: 0.08 },
@@ -188,6 +195,7 @@ export const MOTIONS = [
 
 export const MOTION_MAP = Object.fromEntries(MOTIONS.map((m) => [m.id, m]));
 
+// 找不到動作時用清單第一項。單一主角也回傳陣列，讓場景能用同一個迴圈畫分身。
 export function sampleMotion(id, t) {
   const motion = MOTION_MAP[id] ?? MOTIONS[0];
   return motion.sample(t);

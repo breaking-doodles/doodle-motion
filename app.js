@@ -2,6 +2,7 @@
  * 塗鴉動起來的畫面流程：首頁 → 畫圖或選圖 → 選動作 → 成品。
  * 讀圖在 image-decode.js，做 GIF 的流程在 gif-export.js，返回鍵在 page-history.js。
  */
+// 目錄｜初始化與切頁 → 畫圖板 → 動作與背景 → 讀圖 → 製作 GIF → 事件綁定
 import { MOTIONS } from "./motions.js";
 import {
   BACKGROUNDS,
@@ -75,6 +76,7 @@ function initApp() {
   let resultUrl = "";
   let shareFiles = null;
   let canShare = false;
+  // 每次切頁都換一個編號。編碼或分享結束時，先核對編號，避免覆蓋新頁面的提示。
   let revision = 0;
 
   function setStatus(message = "") {
@@ -173,6 +175,7 @@ function initApp() {
       return;
     }
 
+    // 從暫停進度倒推起點，讓預覽從原本那一格繼續播。
     animStartTime = performance.now() - pausedProgress * GIF_LOOP_MS;
     const tick = (now) => {
       if (page !== "animate" || previewPaused || document.hidden) {
@@ -201,6 +204,7 @@ function initApp() {
     $("#clear-btn").setAttribute("aria-expanded", String(open));
   }
 
+  // 切頁會停止編碼和預覽。離開完成頁也會釋放成品，但保留畫板上的筆跡。
   function showPage(next, { message = "", focusSelector = "" } = {}) {
     revision++;
     stopEncoding();
@@ -396,6 +400,7 @@ function initApp() {
     const frames = [];
     for (let i = 0; i < GIF_FRAME_COUNT; i++) {
       throwIfAborted(signal);
+      // 進度 1 和 0 是同一個姿勢。最後一格取 29/30，循環時才不會多停一格。
       const t = i / GIF_FRAME_COUNT;
       renderScene(octx, {
         artwork,
@@ -410,6 +415,7 @@ function initApp() {
       const imgData = octx.getImageData(0, 0, format.width, format.height);
       frames.push({ rgba: imgData.data, delay: frameDelayCs(i) });
       onCaptureProgress((i + 1) / GIF_FRAME_COUNT);
+      // 每畫五格就讓瀏覽器處理按鍵。回來先檢查這段時間有沒有人按取消。
       if (i % 5 === 4) {
         await yieldFrame();
         throwIfAborted(signal);
@@ -438,6 +444,7 @@ function initApp() {
         return;
       }
 
+      // 取消、錯誤和完成可能接連送達，只讓第一個結果清理 Worker。
       let settled = false;
       if (job) job.worker = worker;
 
@@ -586,6 +593,7 @@ function initApp() {
       const sizeLabel = sizeKB >= 1024 ? `${(sizeKB / 1024).toFixed(2)} MB` : `${sizeKB} KB`;
       resultMeta.textContent = `${format.width} × ${format.height} · ${sizeLabel}`;
 
+      // 先備好檔案，按下分享時才能趁瀏覽器還認定是使用者操作，直接開啟分享選單。
       shareFiles = [new File([blob], filename, { type: "image/gif" })];
       canShare = Boolean(navigator.share && navigator.canShare?.({ files: shareFiles }));
 
@@ -628,6 +636,7 @@ function initApp() {
 
   fileInput.onchange = async () => {
     const [file] = fileInput.files;
+    // 清掉選取紀錄，下次再選同一張圖也能觸發變更事件。
     fileInput.value = "";
     if (!file) return;
     if (file.type && !file.type.startsWith("image/")) {

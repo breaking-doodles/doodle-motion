@@ -1,4 +1,5 @@
 // 透明底畫圖板（支援滑鼠、觸控、觸控筆、橡皮擦、復原與空白偵測）。
+// app.js 用這裡的色票和筆刷建立按鈕，再把畫布交給 scene.js 裁邊。
 
 export const DRAW_COLORS = [
   { id: "charcoal", name: "炭灰", hex: "#414141" },
@@ -15,6 +16,7 @@ export const BRUSH_SIZES = [
   { id: "thick", name: "粗", width: 34 },
 ];
 
+// 曲線接在相鄰兩點的中點。補畫時從上一段的中點接起，收筆才用 includeTail 連到終點。
 function traceStrokePath(ctx, points, startIndex, includeTail) {
   const n = points.length;
   if (n < 2) return false;
@@ -58,6 +60,7 @@ function drawStrokeRange(ctx, stroke, startIndex, includeTail) {
   if (!points.length) return;
 
   ctx.save();
+  // 橡皮擦把筆跡擦成透明，換背景時才不會留下白線。
   ctx.globalCompositeOperation = tool === "erase" ? "destination-out" : "source-over";
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
@@ -85,8 +88,10 @@ function drawStroke(ctx, stroke) {
   drawStrokeRange(ctx, stroke, stroke.points.length === 1 ? 0 : 1, true);
 }
 
+// 建立時就綁定畫布事件。回傳的物件可操作畫板，停用時呼叫 destroy 解除綁定。
 export function createDrawingPad(canvas, { onChange } = {}) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  // 橡皮擦也算一筆。復原時拿掉最後一筆，再照順序重畫，就能找回擦掉的線。
   const strokes = [];
 
   let color = DRAW_COLORS[0].hex;
@@ -98,6 +103,7 @@ export function createDrawingPad(canvas, { onChange } = {}) {
 
   const notify = () => onChange?.(getState());
 
+  // 每四個值的最後一個是透明度，門檻 8 和 scene.js 裁邊時一致。
   const computeHasInk = () => {
     if (strokes.length === 0) return false;
     const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -113,6 +119,7 @@ export function createDrawingPad(canvas, { onChange } = {}) {
     inkCached = computeHasInk();
   };
 
+  // 畫布會隨螢幕縮放，先把觸控位置換算成畫布內的像素座標。
   const getPoint = (event) => {
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / (rect.width || 1);
@@ -153,6 +160,7 @@ export function createDrawingPad(canvas, { onChange } = {}) {
     if (event.pointerId !== activePointerId || !currentStroke) return;
     event.preventDefault();
 
+    // 瀏覽器可能把多個移動點合成一次事件。取不到這些點時，仍要畫到事件本身的位置。
     const coalesced = typeof event.getCoalescedEvents === "function"
       ? event.getCoalescedEvents()
       : null;
@@ -160,6 +168,7 @@ export function createDrawingPad(canvas, { onChange } = {}) {
     const startIndex = currentStroke.points.length;
 
     for (const sample of samples) {
+      // 這裡比的是距離平方，2.25 代表兩點至少相距 1.5 個畫布像素。
       appendPoint(currentStroke, getPoint(sample), 2.25);
     }
     if (currentStroke.points.length === startIndex) return;
@@ -183,6 +192,7 @@ export function createDrawingPad(canvas, { onChange } = {}) {
         Number.isFinite(event.clientX) &&
         Number.isFinite(event.clientY)
       ) {
+        // 放開時保留很短的尾段，避免筆跡停在手指離開的位置之前。
         appendPoint(stroke, getPoint(event), 1e-6);
       }
       if (stroke.points.length >= 2) {

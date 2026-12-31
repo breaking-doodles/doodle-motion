@@ -1,12 +1,15 @@
 <!DOCTYPE html>
+<!-- 四個步驟共用這張網頁。app.js 切換顯示的區塊，styles/tool.css 負責排版。 -->
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- 允許站內的編碼 Worker 和本機產生的圖片，禁止程式透過連線 API 傳送資料。 -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'none'; form-action 'none'">
   <title>亂入中塗鴉動起來</title>
   <meta name="description" content="畫一張或選一張圖，做成動圖發限動。">
   <meta name="theme-color" content="#40c2c2">
+  <!-- 社群平台分享連結時，會用這組標籤產生標題和預覽圖。 -->
   <meta property="og:type" content="website">
   <meta property="og:locale" content="zh_TW">
   <meta property="og:site_name" content="亂入中 Breaking Doodles">
@@ -79,6 +82,7 @@
       <div class="panel-col draw-controls">
         <div class="control-block">
           <span class="control-label" id="palette-label">顏色</span>
+          <!-- 色票和筆刷按鈕由 app.js 依 draw.js 的清單產生。 -->
           <div id="palette" class="swatch-row" role="group" aria-labelledby="palette-label"></div>
         </div>
 
@@ -138,6 +142,7 @@
       <div class="panel-col animate-controls">
         <div class="control-block">
           <span class="control-label" id="motion-label">動作</span>
+          <!-- 動作和背景按鈕由 app.js 依 motions.js 和 scene.js 的清單產生。 -->
           <div id="motions" class="option-grid cols-3" role="group" aria-labelledby="motion-label"></div>
         </div>
 
@@ -176,6 +181,7 @@
     <section id="result-view" class="workspace result-layout" aria-label="完成 GIF" hidden>
       <div class="canvas-col">
         <div id="result-stage" class="stage-frame is-result">
+          <!-- 完成後才填入成品網址，讓手機使用者可以長按圖片儲存。 -->
           <img id="result-gif" alt="塗鴉動起來 GIF 成品">
         </div>
         <p id="result-meta" class="result-meta"></p>

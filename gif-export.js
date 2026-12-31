@@ -87,6 +87,7 @@ export async function runGifExportPipeline({
   if (bytes.byteLength > maxBytes && reducedColors < primaryColors) {
     throwIfAborted(signal);
     const retry = await encodePass(reducedColors, frames, true);
+    // 減色後只採用較小的檔案。兩份都超過目標時，仍會回傳其中一份。
     if (retry.bytes.byteLength < bytes.byteLength) {
       bytes = retry.bytes;
     }

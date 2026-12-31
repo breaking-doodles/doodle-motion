@@ -1,8 +1,11 @@
 // 純 JS GIF89a 編碼器（不碰 DOM），支援全域調色盤量化、LZW（含 4096 重置）、無限循環與影格差異壓縮。
+// gif-worker.js 用同步版，app.js 在 Worker 無法使用時改用非同步版。
 
+// 目錄｜位元組寫入 → LZW 壓縮 → 建立調色盤 → 對照顏色 → 畫格編碼 → 同步與非同步入口
 const MAX_LZW_CODES = 4096;
 const HASH_SIZE = 5003; // 質數，大於 4096 保持低碰撞率
 
+// 依序寫入 GIF 資料，空間不足時加倍。最後只取出已寫入的部分。
 class ByteBuilder {
   constructor(initialSize = 16384) {
     this.buf = new Uint8Array(initialSize);
@@ -48,6 +51,7 @@ export function lzwEncode(indices, minCodeSize) {
   const eoiCode = clearCode + 1;
 
   const out = new ByteBuilder(Math.max(256, Math.ceil(indices.length * 0.6)));
+  // 每個子區塊用一個位元組記長度，最多裝 255 個位元組。
   const block = new Uint8Array(255);
   let blockLen = 0;
 
@@ -66,6 +70,7 @@ export function lzwEncode(indices, minCodeSize) {
     if (blockLen === 255) flushBlock();
   };
 
+  // 代碼可能跨越位元組。先寫低位元，湊滿 8 位元才送出。
   const writeCode = (code, size) => {
     bitBuf |= code << bitCount;
     bitCount += size;
@@ -84,6 +89,7 @@ export function lzwEncode(indices, minCodeSize) {
   let codeSize = minSize + 1;
   let nextCode = eoiCode + 1;
 
+  // 換代號就能讓舊字典失效。只有代號快用完時，才需要清整張表。
   const resetTable = () => {
     gen++;
     if (gen === 0xffffffff) {
@@ -110,12 +116,14 @@ export function lzwEncode(indices, minCodeSize) {
     let prefix = indices[0];
     for (let i = 1; i < indices.length; i++) {
       const k = indices[i];
+      // 低 8 位放下一個顏色索引，高位放前綴代碼，兩者合起來查字典。
       const key = (prefix << 8) | k;
       const slot = findSlot(key);
       if (slot >= 0) {
         prefix = vals[slot];
       } else {
         writeCode(prefix, codeSize);
+        // GIF 的代碼最多 12 位元，共 4096 個。字典滿了就送出清除碼，讓解碼端一起重來。
         if (nextCode < MAX_LZW_CODES) {
           if (nextCode === (1 << codeSize)) {
             codeSize++;
@@ -196,6 +204,7 @@ export function buildPalette(frames, maxColors = 256, preserveColors = []) {
   for (let f = 0; f < frames.length; f++) {
     const data = frames[f].rgba;
     const pixelCount = data.length >>> 2;
+    // 讓各格的取樣起點錯開，減少每次都略過同一排像素的機會。
     const offset = (f * 7) % stride;
     for (let p = offset; p < pixelCount; p += stride) {
       const idx = p << 2;
@@ -250,6 +259,7 @@ export function buildPalette(frames, maxColors = 256, preserveColors = []) {
     return { colors: colors.length ? colors : [[246, 248, 247]], exact: false };
   }
 
+  // 把相近的色群放進同一盒。優先拆分色差大、取樣點多的盒子。
   const makeBox = (list) => {
     let minR = 255, maxR = 0, minG = 255, maxG = 0, minB = 255, maxB = 0;
     let total = 0;
@@ -295,6 +305,7 @@ export function buildPalette(frames, maxColors = 256, preserveColors = []) {
     const ch = box.channel;
     box.bins.sort((a, b) => a[ch] - b[ch]);
 
+    // 沿色差最大的色頻道排序，再按取樣次數分成兩半，讓常見的顏色佔較大比重。
     const half = box.total / 2;
     let acc = 0;
     let split = 1;
@@ -331,6 +342,7 @@ export function buildPalette(frames, maxColors = 256, preserveColors = []) {
   return { colors, exact: false };
 }
 
+// 回傳把 RGB 換成調色盤索引的函式。先查完全相同的顏色，再查近似色快取。
 function createColorMapper(palette, exact) {
   const exactMap = new Map();
   for (let i = 0; i < palette.length; i++) {
@@ -379,6 +391,7 @@ function createColorMapper(palette, exact) {
   };
 }
 
+// 同步和非同步版共用這組編碼步驟。每格都要跟上一格比較，所以要依序呼叫 encodeFrame。
 function prepareGifEncoder(frames, options = {}) {
   const { width, height, maxColors = 256, loop = 0, preserveColors = [] } = options;
   if (!frames || frames.length === 0) throw new Error("至少需要一張畫格");
@@ -386,6 +399,7 @@ function prepareGifEncoder(frames, options = {}) {
     throw new Error("無效的 GIF 尺寸");
   }
 
+  // 多格動畫留一個色號表示「沿用上一格」。輸入畫格已畫好背景，這裡只讀 RGB。
   const useTransparentDiff = frames.length > 1;
   const opaqueLimit = useTransparentDiff ? Math.min(255, Math.max(2, maxColors | 0)) : Math.min(256, Math.max(2, maxColors | 0));
   const { colors, exact } = buildPalette(frames, opaqueLimit, preserveColors);
@@ -459,6 +473,7 @@ function prepareGifEncoder(frames, options = {}) {
       subIndices = currIndices;
       prevIndices.set(currIndices);
     } else {
+      // 只寫出包住所有變動像素的矩形。矩形內沒變的地方用透明色，保留上一格的內容。
       let minX = width;
       let minY = height;
       let maxX = -1;

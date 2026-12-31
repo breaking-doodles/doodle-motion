@@ -1,9 +1,11 @@
+// 檢查 motions.js 的六種動作，確認位置、旋轉和縮放在循環交界能接起來。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MOTIONS, bounce, wobble, intrude, spin, heartbeat, clones, sampleMotion } from "../motions.js";
 
 const TWO_PI = Math.PI * 2;
 
+// 相差一整圈時方向相同，所以只比較兩個角度之間的最短距離。
 function angleDiff(a, b) {
   const d = ((a - b) % TWO_PI + TWO_PI + Math.PI) % TWO_PI - Math.PI;
   return Math.abs(d);
@@ -46,6 +48,7 @@ test("所有動作首尾相接，循環不跳一下", () => {
   for (const motion of MOTIONS) {
     const start = motion.sample(0);
     const end = motion.sample(1);
+    // 進度 1 會直接回到 0。再往前取一點，才能抓到快結束時突然跳回起點的動作。
     const nearEnd = motion.sample(1 - eps);
 
     // t=0 與 t=1 必須完全相同
