@@ -1,0 +1,436 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  MAX_GIF_BYTES,
+  REDUCED_MAX_COLORS,
+  computeBitmapResizePlan,
+  createPageHistory,
+  decodeImageWithResize,
+  parseImageHeader,
+  runGifExportPipeline,
+} from "../app.js";
+
+function makeFakeFrames(count = 4, byteLen = 64) {
+  return Array.from({ length: count }, (_, i) => ({
+    rgba: new Uint8ClampedArray(byteLen),
+    delay: i % 3 === 2 ? 6 : 7,
+  }));
+}
+
+function detachFrames(frames) {
+  for (const f of frames) {
+    if (f.rgba.buffer.byteLength > 0) {
+      structuredClone(f.rgba.buffer, { transfer: [f.rgba.buffer] });
+    }
+  }
+}
+
+function makePngHeader(width, height) {
+  const bytes = new Uint8Array(24);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(8, 13, false);
+  bytes.set([0x49, 0x48, 0x44, 0x52], 12); // IHDR
+  view.setUint32(16, width, false);
+  view.setUint32(20, height, false);
+  return bytes;
+}
+
+function makeJpegWithExif(width, height, orientation) {
+  // SOI + APP1(Exif little-endian TIFF with Orientation tag) + SOF0
+  const buf = new Uint8Array(64);
+  const view = new DataView(buf.buffer);
+  let p = 0;
+  // SOI
+  buf[p++] = 0xff;
+  buf[p++] = 0xd8;
+  // APP1
+  buf[p++] = 0xff;
+  buf[p++] = 0xe1;
+  const app1LenPos = p;
+  p += 2;
+  // "Exif\0\0"
+  buf.set([0x45, 0x78, 0x69, 0x66, 0x00, 0x00], p);
+  p += 6;
+  const tiffStart = p;
+  buf.set([0x49, 0x49], p); // II (little-endian)
+  p += 2;
+  view.setUint16(p, 42, true);
+  p += 2;
+  view.setUint32(p, 8, true); // IFD0 offset
+  p += 4;
+  // IFD0: 1 entry
+  view.setUint16(p, 1, true);
+  p += 2;
+  view.setUint16(p, 0x0112, true); // Orientation tag
+  p += 2;
+  view.setUint16(p, 3, true); // SHORT
+  p += 2;
+  view.setUint32(p, 1, true); // count
+  p += 4;
+  view.setUint16(p, orientation, true);
+  p += 4;
+  view.setUint32(p, 0, true); // next IFD
+  p += 4;
+  view.setUint16(app1LenPos, p - app1LenPos, false);
+
+  // SOF0
+  buf[p++] = 0xff;
+  buf[p++] = 0xc0;
+  view.setUint16(p, 11, false);
+  p += 2;
+  buf[p++] = 8; // precision
+  view.setUint16(p, height, false);
+  p += 2;
+  view.setUint16(p, width, false);
+  p += 2;
+  buf[p++] = 3; // components
+  return buf.slice(0, p + 3);
+}
+
+function makeFakeFile(bytes) {
+  return {
+    slice(start = 0, end = bytes.length) {
+      const part = bytes.slice(start, end);
+      return {
+        async arrayBuffer() {
+          return part.buffer.slice(part.byteOffset, part.byteOffset + part.byteLength);
+        },
+      };
+    },
+  };
+}
+
+function createMockHistoryEnv() {
+  const stack = [{ state: null }];
+  let idx = 0;
+  const listeners = new Map();
+
+  const emitPopState = () => {
+    const fn = listeners.get("popstate");
+    fn?.({ state: stack[idx].state });
+  };
+
+  const historyObj = {
+    get length() { return stack.length; },
+    get state() { return stack[idx].state; },
+    replaceState(state) {
+      stack[idx] = { state };
+    },
+    pushState(state) {
+      stack.splice(idx + 1);
+      stack.push({ state });
+      idx = stack.length - 1;
+    },
+    back() {
+      if (idx > 0) {
+        idx -= 1;
+        emitPopState();
+      }
+    },
+    forward() {
+      if (idx < stack.length - 1) {
+        idx += 1;
+        emitPopState();
+      }
+    },
+    go(delta) {
+      const next = idx + delta;
+      if (next >= 0 && next < stack.length) {
+        idx = next;
+        emitPopState();
+      }
+    },
+  };
+
+  const win = {
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    removeEventListener(type) { listeners.delete(type); },
+  };
+
+  return { historyObj, win, getStack: () => stack.map((e) => e.state), getIndex: () => idx };
+}
+
+test("最後一格產生完畢瞬間取消，不會啟動 Worker 且丟出 AbortError", async () => {
+  const controller = new AbortController();
+  let workerCalls = 0;
+  let fallbackCalls = 0;
+
+  await assert.rejects(
+    runGifExportPipeline({
+      signal: controller.signal,
+      async captureFrames(signal, onProgress) {
+        const frames = [];
+        for (let i = 0; i < 30; i++) {
+          if (signal.aborted) {
+            const err = new Error("aborted");
+            err.name = "AbortError";
+            throw err;
+          }
+          frames.push({ rgba: new Uint8ClampedArray(16), delay: 7 });
+          onProgress((i + 1) / 30);
+          // 模擬第 30 格讓出主執行緒時使用者剛好按取消
+          if (i === 29) {
+            await new Promise((r) => setTimeout(r, 0));
+            controller.abort();
+          }
+        }
+        return frames;
+      },
+      async encodeWorker() {
+        workerCalls++;
+        return new Uint8Array(100);
+      },
+      async encodeFallback() {
+        fallbackCalls++;
+        return new Uint8Array(100);
+      },
+    }),
+    { name: "AbortError" }
+  );
+
+  assert.equal(workerCalls, 0, "最後一格取消後不可再建立 Worker");
+  assert.equal(fallbackCalls, 0, "最後一格取消後不可進入備援編碼");
+});
+
+test("Worker 回傳完成瞬間剛好取消，依然會丟出 AbortError 不會卡住", async () => {
+  const controller = new AbortController();
+  await assert.rejects(
+    runGifExportPipeline({
+      signal: controller.signal,
+      async captureFrames() {
+        return makeFakeFrames(2);
+      },
+      async encodeWorker() {
+        controller.abort();
+        return new Uint8Array(32);
+      },
+      async encodeFallback() {
+        throw new Error("不應進入備援");
+      },
+    }),
+    { name: "AbortError" }
+  );
+});
+
+test("直接轉移畫格 buffer；Worker 轉移後失敗才重新產生畫格走備援", async () => {
+  let captureCount = 0;
+  let fallbackReceivedValid = false;
+
+  const result = await runGifExportPipeline({
+    signal: new AbortController().signal,
+    async captureFrames() {
+      captureCount++;
+      return makeFakeFrames(3, 32);
+    },
+    async encodeWorker(frames) {
+      // 模擬轉移後原 buffer 被分離，接著 Worker 失敗
+      detachFrames(frames);
+      assert.equal(frames[0].rgba.buffer.byteLength, 0);
+      throw new Error("WORKER_FAILED");
+    },
+    async encodeFallback(frames) {
+      fallbackReceivedValid = frames.every((f) => f.rgba.buffer.byteLength === 32);
+      return new Uint8Array([71, 73, 70]);
+    },
+  });
+
+  assert.equal(captureCount, 2, "Worker 轉移後失敗應重新產生一次畫格");
+  assert.equal(fallbackReceivedValid, true, "備援編碼應拿到未分離的有效畫格");
+  assert.deepEqual(result, new Uint8Array([71, 73, 70]));
+
+  // 若 Worker 啟動前就不支援（未轉移），則不需重複產生畫格
+  let noWorkerCaptures = 0;
+  await runGifExportPipeline({
+    signal: new AbortController().signal,
+    async captureFrames() {
+      noWorkerCaptures++;
+      return makeFakeFrames(2, 16);
+    },
+    async encodeWorker() {
+      throw new Error("NO_WORKER");
+    },
+    async encodeFallback(frames) {
+      assert.equal(frames[0].rgba.buffer.byteLength, 16);
+      return new Uint8Array([1, 2, 3]);
+    },
+  });
+  assert.equal(noWorkerCaptures, 1, "未轉移就失敗時應沿用現有畫格");
+});
+
+test("成品超過 5 MB 時自動減少色數重做一次", async () => {
+  const seenMaxColors = [];
+  const stages = [];
+
+  const result = await runGifExportPipeline({
+    signal: new AbortController().signal,
+    maxBytes: MAX_GIF_BYTES,
+    async captureFrames() {
+      return makeFakeFrames(2, 16);
+    },
+    async encodeWorker(frames, { maxColors }) {
+      seenMaxColors.push(maxColors);
+      detachFrames(frames);
+      if (maxColors === 256) {
+        return new Uint8Array(MAX_GIF_BYTES + 128);
+      }
+      return new Uint8Array(2 * 1024 * 1024);
+    },
+    async encodeFallback() {
+      throw new Error("不應進備援");
+    },
+    onStage(stage) {
+      stages.push(stage);
+    },
+  });
+
+  assert.deepEqual(seenMaxColors, [256, REDUCED_MAX_COLORS]);
+  assert.equal(result.byteLength, 2 * 1024 * 1024);
+  assert.ok(stages.includes("retrying"));
+});
+
+test("大照片解碼前依比例與 EXIF 方向計算 resize 選項，不支援或異常時走原做法", async () => {
+  // PNG 橫圖 4000×3000 -> resizeWidth: 1024
+  const pngInfo = parseImageHeader(makePngHeader(4000, 3000));
+  assert.deepEqual(pngInfo, { width: 4000, height: 3000, orientation: 1 });
+  const pngPlan = computeBitmapResizePlan(pngInfo, 1024);
+  assert.equal(pngPlan.resized, true);
+  assert.equal(pngPlan.options.resizeWidth, 1024);
+  assert.equal(pngPlan.options.resizeHeight, undefined);
+
+  // JPEG 4032×3024 但 EXIF orientation=6（直圖 3024×4032）-> resizeHeight: 1024
+  const jpgBytes = makeJpegWithExif(4032, 3024, 6);
+  const jpgInfo = parseImageHeader(jpgBytes);
+  assert.deepEqual(jpgInfo, { width: 4032, height: 3024, orientation: 6 });
+  const jpgPlan = computeBitmapResizePlan(jpgInfo, 1024);
+  assert.equal(jpgPlan.resized, true);
+  assert.equal(jpgPlan.orientedW, 3024);
+  assert.equal(jpgPlan.orientedH, 4032);
+  assert.equal(jpgPlan.options.resizeHeight, 1024);
+  assert.equal(jpgPlan.options.resizeWidth, undefined);
+
+  // 小圖不應放大
+  const smallPlan = computeBitmapResizePlan({ width: 800, height: 600, orientation: 1 }, 1024);
+  assert.equal(smallPlan.resized, false);
+  assert.equal(smallPlan.options.resizeWidth, undefined);
+  assert.equal(smallPlan.options.resizeHeight, undefined);
+
+  // 正常支援 resize 的瀏覽器：應直接回傳縮圖後的 bitmap
+  const calls = [];
+  const bitmap = await decodeImageWithResize(makeFakeFile(jpgBytes), {
+    maxSide: 1024,
+    async createBitmap(_file, opts) {
+      calls.push(opts);
+      return { width: 768, height: 1024, closed: false, close() { this.closed = true; } };
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].resizeHeight, 1024);
+  assert.equal(bitmap.width, 768);
+  assert.equal(bitmap.height, 1024);
+
+  // 若瀏覽器帶 resize 選項回傳比例錯誤（例如忽略方向），應關閉並退回原做法
+  let wrongClosed = false;
+  const fallbackCalls = [];
+  const safeBitmap = await decodeImageWithResize(makeFakeFile(jpgBytes), {
+    maxSide: 1024,
+    async createBitmap(_file, opts) {
+      fallbackCalls.push(opts);
+      if (opts.resizeHeight) {
+        return { width: 1024, height: 768, close() { wrongClosed = true; } };
+      }
+      return { width: 3024, height: 4032, close() {} };
+    },
+  });
+  assert.equal(wrongClosed, true, "比例異常的縮圖 bitmap 應釋放");
+  assert.equal(fallbackCalls.length, 2);
+  assert.equal(fallbackCalls[1].resizeHeight, undefined);
+  assert.equal(safeBitmap.width, 3024);
+  assert.equal(safeBitmap.height, 4032);
+
+  // 若完全不支援 createImageBitmap，應退回 loadImageFallback
+  const imgFallback = await decodeImageWithResize(makeFakeFile(jpgBytes), {
+    maxSide: 1024,
+    createBitmap: null,
+    async loadImageFallback() {
+      return { naturalWidth: 3024, naturalHeight: 4032 };
+    },
+  });
+  assert.equal(imgFallback.naturalWidth, 3024);
+});
+
+test("History API 讓系統返回與站內返回一致，且不會多疊紀錄", () => {
+  const { historyObj, win, getStack, getIndex } = createMockHistoryEnv();
+  const shown = [];
+  let hasArtwork = false;
+  let hasResult = false;
+
+  const nav = createPageHistory({
+    historyObj,
+    win,
+    onShowPage(next) {
+      shown.push(next);
+      if (next !== "result") hasResult = false;
+    },
+    resolvePage(requested) {
+      if (requested === "result") {
+        if (hasResult) return "result";
+        return hasArtwork ? "animate" : "home";
+      }
+      if (requested === "animate" && !hasArtwork) return "home";
+      return requested;
+    },
+  });
+
+  // 首頁 -> 畫圖 -> 動起來 -> 完成
+  assert.equal(nav.getDepth(), 0);
+  nav.push("draw");
+  hasArtwork = true;
+  nav.push("animate");
+  hasResult = true;
+  nav.push("result");
+
+  assert.equal(nav.getDepth(), 3);
+  assert.equal(getStack().length, 4);
+  assert.deepEqual(
+    getStack().map((s) => s.doodleMotionPage),
+    ["home", "draw", "animate", "result"]
+  );
+
+  // 站內「再改一下」與系統返回一致：退一步回動起來，不額外疊紀錄
+  nav.back("animate");
+  assert.equal(nav.getPage(), "animate");
+  assert.equal(nav.getDepth(), 2);
+  assert.equal(getIndex(), 2);
+
+  // 瀏覽器「下一頁」回到已釋放的完成頁，應自動退回動起來不重疊
+  historyObj.forward();
+  assert.equal(nav.getPage(), "animate");
+  assert.equal(getIndex(), 2);
+
+  // 系統返回鍵再退兩步：動起來 -> 畫圖 -> 首頁
+  historyObj.back();
+  assert.equal(nav.getPage(), "draw");
+  assert.equal(nav.getDepth(), 1);
+  historyObj.back();
+  assert.equal(nav.getPage(), "home");
+  assert.equal(nav.getDepth(), 0);
+
+  // 從完成頁按「重新開始」直接跳回首頁，不留下多餘步驟深度
+  nav.push("draw");
+  hasArtwork = true;
+  nav.push("animate");
+  hasResult = true;
+  nav.push("result");
+  assert.equal(nav.getDepth(), 3);
+
+  hasArtwork = false;
+  hasResult = false;
+  nav.resetToHome("#start-draw");
+  assert.equal(nav.getPage(), "home");
+  assert.equal(nav.getDepth(), 0);
+  assert.equal(getIndex(), 0);
+
+  nav.destroy();
+  assert.ok(shown.length > 0);
+});

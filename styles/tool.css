@@ -318,7 +318,7 @@ main:not(.kit-stage) {
   width: auto;
   max-width: 100%;
   height: auto;
-  max-height: calc(var(--vh) - 320px);
+  max-height: max(180px, calc(var(--vh) - 320px));
 }
 
 /* 控制區 */
@@ -677,17 +677,17 @@ progress {
     align-self: center;
   }
   .draw-board {
-    width: min(100%, calc(var(--vh) - 160px), 460px);
+    width: min(100%, max(220px, calc(var(--vh) - 160px)), 460px);
   }
   .stage-frame {
-    width: min(100%, calc(var(--vh) - 170px) * var(--ratio), 440px);
+    width: min(100%, max(200px, calc(var(--vh) - 170px)) * var(--ratio), 440px);
   }
   .stage-frame.is-result {
     width: fit-content;
     max-width: min(100%, 400px);
   }
   .stage-frame.is-result img {
-    max-height: calc(var(--vh) - 180px);
+    max-height: max(180px, calc(var(--vh) - 180px));
   }
   .result-layout {
     grid-template-rows: 1fr;

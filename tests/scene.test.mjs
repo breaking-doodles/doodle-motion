@@ -7,7 +7,9 @@ import {
   computeSceneLayout,
   detectOpaquePhoto,
   findOpaqueBounds,
+  prepareArtwork,
   renderScene,
+  traceRoundedRect,
 } from "../scene.js";
 import { BRUSH_SIZES, DRAW_COLORS } from "../draw.js";
 import { MOTIONS } from "../motions.js";
@@ -145,5 +147,95 @@ test("場景繪圖支援全部動作與背景，字標不旋轉不變形", () =>
   for (const draw of wordmarkDraws) {
     assert.equal(draw.rotated, false, "字標不可旋轉");
     assert.ok(Math.abs(draw.w / draw.h - WORDMARK_RATIO) < 1e-9, "字標不可變形");
+  }
+});
+
+test("不支援 roundRect 時自動改用 arcTo，字標與照片貼紙皆可繪製", () => {
+  const ops = [];
+  const legacyCtx = {
+    save() {},
+    restore() {},
+    translate() {},
+    rotate() {},
+    scale() {},
+    beginPath() {},
+    moveTo(x, y) { ops.push(["moveTo", x, y]); },
+    arcTo(x1, y1, x2, y2, r) { ops.push(["arcTo", x1, y1, x2, y2, r]); },
+    closePath() { ops.push(["closePath"]); },
+    quadraticCurveTo() {},
+    ellipse() {},
+    fill() {},
+    stroke() {},
+    clip() {},
+    fillRect() {},
+    drawImage() {},
+    createLinearGradient() { return { addColorStop() {} }; },
+  };
+
+  traceRoundedRect(legacyCtx, 10, 20, 100, 40, 30);
+  assert.equal(ops[0][0], "moveTo");
+  assert.equal(ops.filter((o) => o[0] === "arcTo").length, 4);
+  assert.equal(ops[ops.length - 1][0], "closePath");
+  // 半徑過大時應被限縮在短邊的一半（20）
+  assert.equal(ops.find((o) => o[0] === "arcTo")[5], 20);
+
+  ops.length = 0;
+  renderScene(legacyCtx, {
+    artwork: { canvas: {}, width: 100, height: 100 },
+    motion: "bounce",
+    t: 0.2,
+    background: "mist",
+    format: FORMATS.post,
+    showMascots: false,
+    showWordmark: true,
+    assets: { wordmark: { tag: "wm" } },
+  });
+  assert.equal(ops.filter((o) => o[0] === "arcTo").length, 4, "字標底板應改用 arcTo 畫圓角");
+
+  // 模擬沒有 roundRect 的畫布建立照片貼紙
+  const prevDoc = globalThis.document;
+  let stickerArcToCalls = 0;
+  globalThis.document = {
+    createElement(tag) {
+      assert.equal(tag, "canvas");
+      const el = {
+        width: 0,
+        height: 0,
+        getContext() {
+          return {
+            imageSmoothingQuality: "high",
+            save() {},
+            restore() {},
+            beginPath() {},
+            moveTo() {},
+            arcTo() { stickerArcToCalls++; },
+            closePath() {},
+            clip() {},
+            fill() {},
+            stroke() {},
+            drawImage() {},
+            getImageData(_x, _y, w, h) {
+              const data = new Uint8ClampedArray(w * h * 4);
+              for (let i = 0; i < data.length; i += 4) {
+                data[i] = 180;
+                data[i + 1] = 120;
+                data[i + 2] = 90;
+                data[i + 3] = 255;
+              }
+              return { data };
+            },
+          };
+        },
+      };
+      return el;
+    },
+  };
+  try {
+    const art = prepareArtwork({ width: 200, height: 160 }, { isDrawing: false, maxSide: 1024 });
+    assert.ok(art);
+    assert.equal(art.isSticker, true);
+    assert.equal(stickerArcToCalls, 12, "白底、裁切與外框共三組圓角應皆走 arcTo");
+  } finally {
+    globalThis.document = prevDoc;
   }
 });

@@ -423,3 +423,57 @@ test("非同步編碼回報進度、結果一致，且可中途取消", async ()
     { name: "AbortError" }
   );
 });
+
+test("非同步編碼在最後一格時取消會立即中斷並丟出 AbortError", async () => {
+  const width = 32;
+  const height = 32;
+  const frames = [
+    makeSolidFrame(width, height, [64, 194, 194], 7),
+    makeSolidFrame(width, height, [227, 80, 151], 7),
+    makeSolidFrame(width, height, [65, 65, 65], 6),
+  ];
+
+  const controller = new AbortController();
+  await assert.rejects(
+    encodeGifAsync(frames, {
+      width,
+      height,
+      signal: controller.signal,
+      onProgress(p) {
+        if (p >= 1) controller.abort();
+      },
+    }),
+    { name: "AbortError" }
+  );
+});
+
+test("降低色數重編可縮小高細節動畫 GIF 檔案並維持正確解碼", () => {
+  const width = 120;
+  const height = 120;
+  const frames = [];
+  for (let f = 0; f < 8; f++) {
+    const rgba = new Uint8Array(width * height * 4);
+    let seed = (f + 1) * 0x9e3779b1;
+    for (let p = 0; p < width * height; p++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const i = p * 4;
+      rgba[i] = (seed >>> 16) & 0xff;
+      rgba[i + 1] = (seed >>> 8) & 0xff;
+      rgba[i + 2] = seed & 0xff;
+      rgba[i + 3] = 255;
+    }
+    paintRect(rgba, width, 4, 4, 20, 20, [64, 194, 194]);
+    frames.push({ rgba, delay: 7 });
+  }
+
+  const full = encodeGif(frames, { width, height, maxColors: 256, preserveColors: BRAND_ANCHOR_COLORS });
+  const reduced = encodeGif(frames, { width, height, maxColors: 64, preserveColors: BRAND_ANCHOR_COLORS });
+
+  assert.ok(reduced.byteLength < full.byteLength, `64 色（${reduced.byteLength}）應小於 256 色（${full.byteLength}）`);
+  const decoded = decodeGif(reduced);
+  assert.equal(decoded.frames.length, frames.length);
+  const idx = (10 * width + 10) * 4;
+  assert.ok(Math.abs(decoded.frames[0].rgba[idx] - 64) <= 2);
+  assert.ok(Math.abs(decoded.frames[0].rgba[idx + 1] - 194) <= 2);
+  assert.ok(Math.abs(decoded.frames[0].rgba[idx + 2] - 194) <= 2);
+});

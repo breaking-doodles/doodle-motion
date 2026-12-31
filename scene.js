@@ -105,6 +105,21 @@ export function detectOpaquePhoto(data, width, height) {
   return transparent / total < 0.02;
 }
 
+/** 繪製圓角矩形路徑；不支援 ctx.roundRect 時改用 arcTo 畫圓角。 */
+export function traceRoundedRect(ctx, x, y, width, height, radius = 0) {
+  const r = Math.max(0, Math.min(radius, width / 2, height / 2));
+  if (typeof ctx.roundRect === "function") {
+    ctx.roundRect(x, y, width, height, r);
+    return;
+  }
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + width, y, x + width, y + height, r);
+  ctx.arcTo(x + width, y + height, x, y + height, r);
+  ctx.arcTo(x, y + height, x, y, r);
+  ctx.arcTo(x, y, x + width, y, r);
+  ctx.closePath();
+}
+
 /** 裁掉透明邊並縮到長邊不超過 maxSide；照片加上圓角白邊貼紙效果。 */
 export function prepareArtwork(source, { isDrawing = false, maxSide = 1024 } = {}) {
   const srcW = source.naturalWidth || source.width;
@@ -156,12 +171,12 @@ export function prepareArtwork(source, { isDrawing = false, maxSide = 1024 } = {
 
   octx.fillStyle = "#ffffff";
   octx.beginPath();
-  octx.roundRect(0, 0, outW, outH, outerRadius);
+  traceRoundedRect(octx, 0, 0, outW, outH, outerRadius);
   octx.fill();
 
   octx.save();
   octx.beginPath();
-  octx.roundRect(border, border, cw, ch, innerRadius);
+  traceRoundedRect(octx, border, border, cw, ch, innerRadius);
   octx.clip();
   octx.drawImage(work, cx, cy, cw, ch, border, border, cw, ch);
   octx.restore();
@@ -169,7 +184,8 @@ export function prepareArtwork(source, { isDrawing = false, maxSide = 1024 } = {
   octx.strokeStyle = "rgba(65, 65, 65, 0.14)";
   octx.lineWidth = Math.max(2, Math.round(border * 0.12));
   octx.beginPath();
-  octx.roundRect(
+  traceRoundedRect(
+    octx,
     octx.lineWidth / 2,
     octx.lineWidth / 2,
     outW - octx.lineWidth,
@@ -426,7 +442,7 @@ export function renderScene(ctx, {
     ctx.save();
     ctx.fillStyle = background === "mist" ? "#ffffff" : "#f6f8f7";
     ctx.beginPath();
-    ctx.roundRect(wm.pillX, wm.pillY, wm.pillW, wm.pillH, wm.pillRadius);
+    traceRoundedRect(ctx, wm.pillX, wm.pillY, wm.pillW, wm.pillH, wm.pillRadius);
     ctx.fill();
     if (background === "mist" || background === "gradient") {
       ctx.strokeStyle = "#d1e4e2";
