@@ -31,3 +31,8 @@ test("分享標籤和 1200 × 630 預覽圖都在", () => {
   assert.equal(png.readUInt32BE(16), 1200);
   assert.equal(png.readUInt32BE(20), 630);
 });
+
+test("手機橫放時成品圖片有最低高度上限，不會縮到看不見", () => {
+  const css = read("styles/tool.css");
+  assert.match(css, /\.stage-frame\.is-result img\s*\{[^}]*max-height:\s*max\(180px,\s*calc\(var\(--vh\) - 320px\)\)/);
+});

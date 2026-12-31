@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'none'; form-action 'none'">
+  <title>亂入中塗鴉動起來</title>
+  <meta name="description" content="畫一張或選一張圖，做成動圖發限動。">
+  <meta name="theme-color" content="#40c2c2">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_TW">
+  <meta property="og:site_name" content="亂入中 Breaking Doodles">
+  <meta property="og:url" content="https://breaking-doodles.github.io/doodle-motion/">
+  <meta property="og:title" content="亂入中塗鴉動起來">
+  <meta property="og:description" content="畫一張或選一張圖，做成動圖發限動。">
+  <meta property="og:image" content="https://breaking-doodles.github.io/doodle-motion/assets/share.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="亂入中塗鴉動起來預覽圖">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="assets/logo/favicon.svg">
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/fonts.css">
+  <link rel="stylesheet" href="styles/kit.css">
+  <link rel="stylesheet" href="styles/tool.css">
+</head>
+<body>
+  <main class="kit-stage" data-page="home">
+    <!-- 首頁 -->
+    <section id="home-view" class="kit-empty" aria-labelledby="home-title">
+      <div class="brand">
+        <img src="assets/logo/logo-mark.svg" alt="">
+        <img src="assets/logo/wordmark-zh.svg" alt="亂入中">
+        <img src="assets/shapes/arrow-long.svg" alt="">
+      </div>
+      <h1 id="home-title" class="kit-title kit-section">塗鴉動起來</h1>
+      <p class="home-desc">畫一張或選一張圖，做成動圖發限動！</p>
+      <div class="hero-motion" aria-hidden="true">
+        <img class="hero-star" src="assets/shapes/starburst.svg" alt="">
+        <img class="bezier" src="assets/mascots/bezier-sticker.svg" alt="">
+        <img class="clip" src="assets/mascots/clipdrop-sticker.svg" alt="">
+      </div>
+      <div class="actions home-actions">
+        <button type="button" class="kit-button is-primary" id="start-draw">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          畫一張
+        </button>
+        <button type="button" class="kit-button" id="start-upload">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 18 5-5 3 3 5-6 5 6"/></svg>
+          選一張圖
+        </button>
+      </div>
+      <small class="privacy">圖片只留在你的手機，不會上傳</small>
+      <input id="file-input" type="file" accept="image/*" hidden>
+    </section>
+
+    <!-- 狀態提示（全流程共用） -->
+    <p class="status-msg" role="status" aria-live="polite"></p>
+
+    <!-- 步驟二：畫圖 -->
+    <section id="draw-view" class="workspace" aria-label="畫一張塗鴉" hidden>
+      <div class="top-bar" id="draw-bar">
+        <button type="button" class="bar-btn" id="draw-back">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+          <span>返回</span>
+        </button>
+        <span class="step-tag">畫一張塗鴉</span>
+        <button type="button" class="kit-button is-primary bar-next" id="draw-next" disabled>下一步</button>
+      </div>
+
+      <div class="canvas-col">
+        <div class="draw-board" data-has-ink="false">
+          <canvas id="draw-canvas" width="640" height="640" aria-label="塗鴉畫布"></canvas>
+          <span class="draw-hint" aria-hidden="true">在這裡隨手畫</span>
+        </div>
+      </div>
+
+      <div class="panel-col draw-controls">
+        <div class="control-block">
+          <span class="control-label" id="palette-label">顏色</span>
+          <div id="palette" class="swatch-row" role="group" aria-labelledby="palette-label"></div>
+        </div>
+
+        <div class="control-block">
+          <span class="control-label" id="size-label">筆刷與工具</span>
+          <div class="tool-row">
+            <div id="sizes" class="segments" role="group" aria-labelledby="size-label"></div>
+            <button type="button" class="kit-option tool-btn" id="eraser-btn" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3a2 2 0 0 1 0-2.8l9.2-9.2a2 2 0 0 1 2.8 0l5.6 5.6a2 2 0 0 1 0 2.8L13 21Z"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+              橡皮擦
+            </button>
+          </div>
+        </div>
+
+        <div class="control-block">
+          <div class="history-row">
+            <button type="button" class="kit-option" id="undo-btn" disabled>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+              復原
+            </button>
+            <button type="button" class="kit-option" id="clear-btn" disabled aria-expanded="false" aria-controls="clear-confirm">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
+              清空
+            </button>
+          </div>
+          <div id="clear-confirm" class="confirm-bar" role="alertdialog" aria-label="確認清空畫布" hidden>
+            <span>確定清空整張畫布？</span>
+            <div class="confirm-actions">
+              <button type="button" class="kit-option is-danger" id="clear-yes">確定清空</button>
+              <button type="button" class="kit-option" id="clear-no">取消</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 步驟三：動起來 -->
+    <section id="animate-view" class="workspace" aria-label="設定動作與版型" hidden>
+      <div class="top-bar" id="animate-bar">
+        <button type="button" class="bar-btn" id="animate-back">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+          <span>返回</span>
+        </button>
+        <div id="formats" class="segments" role="group" aria-label="版型">
+          <button type="button" class="kit-option" value="post" aria-pressed="true">貼文 1:1</button>
+          <button type="button" class="kit-option" value="story" aria-pressed="false">限動 9:16</button>
+        </div>
+        <button type="button" class="kit-option bar-play" id="toggle-play" aria-pressed="true">暫停</button>
+      </div>
+
+      <div class="canvas-col">
+        <div id="preview-stage" class="stage-frame">
+          <canvas id="preview-canvas" width="480" height="480" aria-label="動作即時預覽"></canvas>
+        </div>
+      </div>
+
+      <div class="panel-col animate-controls">
+        <div class="control-block">
+          <span class="control-label" id="motion-label">動作</span>
+          <div id="motions" class="option-grid cols-3" role="group" aria-labelledby="motion-label"></div>
+        </div>
+
+        <div class="control-block">
+          <span class="control-label" id="bg-label">背景</span>
+          <div id="backgrounds" class="option-grid cols-2" role="group" aria-labelledby="bg-label"></div>
+        </div>
+
+        <div class="control-block">
+          <span class="control-label" id="decor-label">加上元素</span>
+          <div class="toggle-row" role="group" aria-labelledby="decor-label">
+            <button type="button" class="kit-option check-option" id="toggle-mascots" aria-pressed="false">
+              <span class="check-box" aria-hidden="true"></span>
+              吉祥物一起亂入
+            </button>
+            <button type="button" class="kit-option check-option" id="toggle-wordmark" aria-pressed="true">
+              <span class="check-box" aria-hidden="true"></span>
+              「亂入中」字標
+            </button>
+          </div>
+        </div>
+
+        <div id="encoding-box" class="encoding-box" hidden>
+          <div class="encoding-head">
+            <span id="encoding-text">正在做成 GIF… 0%</span>
+            <button type="button" class="kit-option" id="cancel-encode">取消</button>
+          </div>
+          <progress id="encoding-bar" max="100" value="0"></progress>
+        </div>
+
+        <button type="button" class="kit-button is-primary make-btn" id="make-gif">做成 GIF</button>
+      </div>
+    </section>
+
+    <!-- 步驟四：完成 -->
+    <section id="result-view" class="workspace result-layout" aria-label="完成 GIF" hidden>
+      <div class="canvas-col">
+        <div id="result-stage" class="stage-frame is-result">
+          <img id="result-gif" alt="塗鴉動起來 GIF 成品">
+        </div>
+        <p id="result-meta" class="result-meta"></p>
+      </div>
+
+      <div class="panel-col result-controls">
+        <h2 class="kit-section result-heading">動起來了！</h2>
+
+        <div class="actions result-primary">
+          <a class="kit-button is-primary" id="save-gif" download="breaking-doodles-bounce.gif">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M3 16v5h18v-5"/></svg>
+            存 GIF
+          </a>
+          <button type="button" class="kit-button" id="share-gif">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M5 12H3v9h18v-9h-2"/></svg>
+            分享
+          </button>
+        </div>
+
+        <div class="actions result-secondary">
+          <button type="button" class="kit-option" id="edit-again">再改一下</button>
+          <button type="button" class="kit-option" id="start-over">重新開始</button>
+        </div>
+
+        <div id="social" class="social-bar">
+          <p>分享時標記 @nyustdmd</p>
+          <a href="https://www.instagram.com/nyustdmd/" target="_blank" rel="noopener" aria-label="Instagram（開新分頁）">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4.5"/><path d="M17.5 6.5h.01"/></svg>
+          </a>
+          <a href="https://www.facebook.com/NYUSTDMD" target="_blank" rel="noopener" aria-label="Facebook（開新分頁）">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/></svg>
+          </a>
+        </div>
+
+        <small class="privacy">圖片只留在你的手機，不會上傳</small>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
