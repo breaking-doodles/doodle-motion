@@ -21,8 +21,96 @@ import { createPageHistory } from "./page-history.js";
 const GIF_FRAME_COUNT = 30;
 const GIF_LOOP_MS = 2000;
 
+// 乖乖彩蛋設定：首頁吉祥物區在時間窗內連點達標時載入零食包貼紙。
+export const SNACK_ASSET_PATH = "assets/mascots/snack-bag.svg";
+export const SNACK_FALLBACK_WIDTH = 168;
+export const SNACK_FALLBACK_HEIGHT = 208;
+export const SNACK_MIN_SIDE = 512;
+export const SNACK_TAP_TARGET = 5;
+export const SNACK_TAP_WINDOW_MS = 3000;
+export const SNACK_READY_MESSAGE = "乖乖來了，手機要乖喔！";
+
 // 30 格依 [7, 7, 6] 百分之一秒交替，總長正好 200 cs（2.00 秒，15 fps）。
 const frameDelayCs = (i) => (i % 3 === 2 ? 6 : 7);
+
+/** 記錄彩蛋連點時間：在時間窗內達目標次數就觸發並重設計數（不改動原陣列）。 */
+export function recordSnackTap(
+  taps,
+  now,
+  { target = SNACK_TAP_TARGET, windowMs = SNACK_TAP_WINDOW_MS } = {}
+) {
+  if (!Number.isFinite(now)) {
+    return { taps: [...taps], triggered: false };
+  }
+  const recent = taps.filter((t) => Number.isFinite(t) && t <= now && now - t <= windowMs);
+  recent.push(now);
+  if (recent.length >= target) {
+    return { taps: [], triggered: true };
+  }
+  return { taps: recent, triggered: false };
+}
+
+/** 計算 SVG 轉點陣畫布的目標尺寸：保留比例，長邊至少 minSide 且不超過 maxSide。 */
+export function computeSnackCanvasSize(
+  width,
+  height,
+  { minSide = SNACK_MIN_SIDE, maxSide = MAX_IMAGE_SIDE } = {}
+) {
+  const hasSize = width > 0 && height > 0;
+  const srcW = hasSize ? width : SNACK_FALLBACK_WIDTH;
+  const srcH = hasSize ? height : SNACK_FALLBACK_HEIGHT;
+  const longSide = Math.max(srcW, srcH);
+  let scale = 1;
+  if (longSide < minSide) {
+    // 優先取整數倍放大讓向量線條更銳利，超過上限才改用精準比例。
+    const intScale = Math.ceil(minSide / longSide);
+    scale = longSide * intScale <= maxSide ? intScale : minSide / longSide;
+  } else if (longSide > maxSide) {
+    scale = maxSide / longSide;
+  }
+  return {
+    width: Math.max(1, Math.round(srcW * scale)),
+    height: Math.max(1, Math.round(srcH * scale)),
+  };
+}
+
+/** 用 Image() 讀取站內 SVG 並畫到透明畫布（不用 fetch，符合 connect-src 'none'）。 */
+export async function loadSnackArtwork({
+  src = SNACK_ASSET_PATH,
+  minSide = SNACK_MIN_SIDE,
+  maxSide = MAX_IMAGE_SIDE,
+  createImage = () => new Image(),
+  createCanvas = () => document.createElement("canvas"),
+  prepare = prepareArtwork,
+} = {}) {
+  const fallbackSize = computeSnackCanvasSize(SNACK_FALLBACK_WIDTH, SNACK_FALLBACK_HEIGHT, {
+    minSide,
+    maxSide,
+  });
+  const img = await new Promise((resolve, reject) => {
+    const el = createImage();
+    // 先指定目標寬高，讓無 width/height 屬性的 SVG 在各瀏覽器都能以高解析度繪製。
+    el.width = fallbackSize.width;
+    el.height = fallbackSize.height;
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error("乖乖圖檔載入失敗"));
+    el.src = src;
+  });
+
+  const { width, height } = computeSnackCanvasSize(img.naturalWidth, img.naturalHeight, {
+    minSide,
+    maxSide,
+  });
+  const canvas = createCanvas();
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, 0, 0, width, height);
+
+  // 零食包本身就是貼紙，設 isDrawing: true 保留透明底，不加照片的圓角白邊。
+  return prepare(canvas, { isDrawing: true, maxSide });
+}
 
 // --- 瀏覽器介面初始化 ---
 function initApp() {
@@ -60,6 +148,8 @@ function initApp() {
   let artwork = null;
   let sceneAssets = {};
   let assetsReady = false;
+  let homeBusy = false;
+  let snackTaps = [];
 
   let motionId = MOTIONS[0].id;
   let backgroundId = BACKGROUNDS[0].id;
@@ -207,6 +297,7 @@ function initApp() {
   // 切頁會停止編碼和預覽。離開完成頁也會釋放成品，但保留畫板上的筆跡。
   function showPage(next, { message = "", focusSelector = "" } = {}) {
     revision++;
+    snackTaps = [];
     stopEncoding();
     stopPreviewLoop();
     setClearConfirmOpen(false);
@@ -382,8 +473,33 @@ function initApp() {
   }
 
   function setHomeBusy(busy) {
+    homeBusy = busy;
     $("#start-draw").disabled = busy;
     $("#start-upload").disabled = busy;
+  }
+
+  // 觸發乖乖彩蛋：流程比照「選一張圖」成功，但保留貼紙透明底不加照片白邊。
+  async function openSnackEgg() {
+    const current = revision;
+    setHomeBusy(true);
+    setStatus("正在讀取圖片…");
+    try {
+      const prepared = await loadSnackArtwork();
+      if (current !== revision) return;
+      if (!prepared) {
+        setStatus("這張圖片是全透明的，請換一張有內容的圖。");
+        return;
+      }
+      artwork = prepared;
+      sourceType = "upload";
+      pageHistory.push("animate", { message: SNACK_READY_MESSAGE });
+    } catch {
+      if (current === revision) {
+        setStatus("無法載入乖乖圖檔，請再試一次。");
+      }
+    } finally {
+      setHomeBusy(!assetsReady);
+    }
   }
 
   // --- 製作 GIF（優先 Web Worker，不支援時退回主執行緒分段讓出） ---
@@ -626,6 +742,25 @@ function initApp() {
   }
 
   // --- 事件綁定 ---
+  const heroMotion = $(".hero-motion");
+  if (heroMotion) {
+    // 阻止連點時拖曳圖片或選取文字，避免干擾彩蛋觸發。
+    heroMotion.addEventListener("dragstart", (event) => {
+      event.preventDefault();
+    });
+    heroMotion.addEventListener("mousedown", (event) => {
+      if (event.detail > 1) event.preventDefault();
+    });
+    heroMotion.addEventListener("click", () => {
+      if (homeBusy || page !== "home") return;
+      const result = recordSnackTap(snackTaps, performance.now());
+      snackTaps = result.taps;
+      if (result.triggered) {
+        openSnackEgg();
+      }
+    });
+  }
+
   $("#start-draw").onclick = () => {
     pageHistory.push("draw", { focusSelector: "#draw-back" });
   };
@@ -644,6 +779,7 @@ function initApp() {
       return;
     }
 
+    snackTaps = [];
     setHomeBusy(true);
     setStatus("正在讀取圖片…");
     try {

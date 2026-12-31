@@ -34,6 +34,7 @@
 - 系統設定減少動態時，預覽先停住並給「播放」鈕。切到背景時停止動畫。
 - 釋放不用的 object URL、停止舊的 Worker。
 - CSP 照吉祥物合照，加上 `worker-src 'self'`，`connect-src 'none'`。
+- 乖乖彩蛋（畫面不提示）：首頁吉祥物區（`.hero-motion`）3 秒內連點 5 下，以 `Image()` 讀取 `assets/mascots/snack-bag.svg` 畫到透明畫布（長邊至少 512 px、不加照片圓角白邊），比照選圖成功直接進「動起來」畫面並顯示「乖乖來了，手機要乖喔！」；連點時不可選到文字或觸發手機雙擊放大。
 
 ## 檔案
 `motions.js`（動作純函式）、`gif.js`（編碼器，不碰 DOM）、`gif-worker.js`、`scene.js`（繪圖）、`draw.js`（畫圖板）、`image-decode.js`（讀圖與縮圖）、`gif-export.js`（做 GIF 的流程）、`page-history.js`（返回鍵）、`app.js`、`index.html`、`styles/tool.css`、`tests/*.test.mjs`。

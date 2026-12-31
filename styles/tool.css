@@ -75,8 +75,15 @@ main.kit-stage {
   position: relative;
   width: min(100vw, 520px);
   height: clamp(148px, 28vh, 300px);
-  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   background: url(../assets/shapes/rings-cluster.svg) center / auto 92% no-repeat;
+}
+.hero-motion img {
+  -webkit-user-drag: none;
 }
 .hero-star {
   position: absolute;
@@ -624,6 +631,12 @@ progress {
 
 /* 桌機與寬橫屏：左舞台、右控制區，不需捲動即可完成操作。 */
 @media (min-width: 860px) {
+  #home-view {
+    pointer-events: none;
+  }
+  #home-view > * {
+    pointer-events: auto;
+  }
   #home-view h1 {
     font-size: min(8.2vw, 13vh, 112px);
   }

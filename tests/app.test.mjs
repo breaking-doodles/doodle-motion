@@ -4,6 +4,14 @@ import assert from "node:assert/strict";
 import { MAX_GIF_BYTES, REDUCED_MAX_COLORS, runGifExportPipeline } from "../gif-export.js";
 import { computeBitmapResizePlan, decodeImageWithResize, parseImageHeader } from "../image-decode.js";
 import { createPageHistory } from "../page-history.js";
+import {
+  SNACK_ASSET_PATH,
+  SNACK_MIN_SIDE,
+  SNACK_READY_MESSAGE,
+  computeSnackCanvasSize,
+  loadSnackArtwork,
+  recordSnackTap,
+} from "../app.js";
 
 // 目錄｜模擬畫格、檔頭與瀏覽紀錄 → 取消與備援 → 減色 → 照片方向 → 返回鍵
 function makeFakeFrames(count = 4, byteLen = 64) {
@@ -432,4 +440,139 @@ test("History API 讓系統返回與站內返回一致，且不會多疊紀錄",
 
   nav.destroy();
   assert.ok(shown.length > 0);
+});
+
+test("乖乖彩蛋連點計數：3 秒內連點 5 下才觸發並重設，不改動原陣列", () => {
+  let taps = [];
+  for (const t of [100, 600, 1200, 1800]) {
+    const prev = taps;
+    const res = recordSnackTap(taps, t);
+    assert.equal(res.triggered, false);
+    assert.equal(prev.length, res.taps.length - 1, "不可改動原陣列");
+    taps = res.taps;
+  }
+  // 剛好第 5 下在 3000 ms 邊界內（3100 - 100 = 3000）會觸發並清空計數
+  const fifth = recordSnackTap(taps, 3100);
+  assert.equal(fifth.triggered, true);
+  assert.deepEqual(fifth.taps, []);
+
+  // 觸發後再點一下不會立刻重觸發
+  const after = recordSnackTap(fifth.taps, 3200);
+  assert.equal(after.triggered, false);
+  assert.deepEqual(after.taps, [3200]);
+
+  // 超過 3000 ms 的舊點擊會過期（3001 - 0 > 3000），滑動視窗再補一下即可觸發
+  let win = [];
+  for (const t of [0, 2200, 2400, 2600]) {
+    win = recordSnackTap(win, t).taps;
+  }
+  const expired = recordSnackTap(win, 3001);
+  assert.equal(expired.triggered, false);
+  assert.deepEqual(expired.taps, [2200, 2400, 2600, 3001]);
+
+  const triggered = recordSnackTap(expired.taps, 3200);
+  assert.equal(triggered.triggered, true);
+  assert.deepEqual(triggered.taps, []);
+
+  // 非有限時間不觸發也不會弄壞陣列
+  const bad = recordSnackTap([1000], Number.NaN);
+  assert.equal(bad.triggered, false);
+  assert.deepEqual(bad.taps, [1000]);
+});
+
+test("乖乖彩蛋尺寸換算與 Image() 繪製：長邊至少 512 px、保留透明底、不加照片白邊", async () => {
+  assert.equal(SNACK_READY_MESSAGE, "乖乖來了，手機要乖喔！");
+
+  // 168×208 放大後維持原比例且長邊 >= 512
+  const normal = computeSnackCanvasSize(168, 208);
+  assert.ok(Math.max(normal.width, normal.height) >= SNACK_MIN_SIDE);
+  assert.ok(Math.max(normal.width, normal.height) <= 1024);
+  assert.ok(Math.abs(normal.width / normal.height - 168 / 208) < 1e-9);
+
+  // 部分瀏覽器讀無 width/height 的 SVG 時 naturalWidth 為 0，應退回預設比例並達 512 px 以上
+  const fallback = computeSnackCanvasSize(0, 0);
+  assert.deepEqual(fallback, normal);
+
+  // 已足夠大不放大，過大則縮到上限
+  assert.deepEqual(computeSnackCanvasSize(600, 800), { width: 600, height: 800 });
+  assert.deepEqual(computeSnackCanvasSize(2048, 1024), { width: 1024, height: 512 });
+
+  // 模擬 Image() 與 canvas，驗證不走 fetch、長邊 >= 512、且透過真實 prepareArtwork 不加照片圓角白邊
+  let loadedSrc = "";
+  let drawnRect = null;
+  const makeMockCanvas = () => ({
+    width: 0,
+    height: 0,
+    getContext() {
+      return {
+        imageSmoothingQuality: "high",
+        drawImage(_img, x, y, w, h) {
+          if (w && h && !drawnRect) drawnRect = { x, y, w, h };
+        },
+        getImageData(_x, _y, w, h) {
+          // 刻意塞滿不透明像素，確認即便整張不透明也不會被加上照片圓角白邊。
+          const data = new Uint8ClampedArray(w * h * 4);
+          for (let i = 0; i < data.length; i += 4) {
+            data[i] = 69;
+            data[i + 1] = 198;
+            data[i + 2] = 75;
+            data[i + 3] = 255;
+          }
+          return { data };
+        },
+      };
+    },
+  });
+
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    createElement(tag) {
+      assert.equal(tag, "canvas");
+      return makeMockCanvas();
+    },
+  };
+  try {
+    const art = await loadSnackArtwork({
+      createImage() {
+        const el = {
+          width: 0,
+          height: 0,
+          naturalWidth: 168,
+          naturalHeight: 208,
+          onload: null,
+          onerror: null,
+          set src(value) {
+            loadedSrc = value;
+            queueMicrotask(() => el.onload?.());
+          },
+        };
+        return el;
+      },
+      createCanvas: makeMockCanvas,
+    });
+    assert.equal(loadedSrc, SNACK_ASSET_PATH);
+    assert.ok(art);
+    assert.equal(art.isSticker, false, "零食包是貼紙，不可再加照片的圓角白邊");
+    assert.ok(Math.max(art.width, art.height) >= SNACK_MIN_SIDE, "長邊至少 512 px");
+    assert.deepEqual(drawnRect, { x: 0, y: 0, w: normal.width, h: normal.height });
+
+    // 載入失敗時應拋出錯誤，交給錯誤處理顯示提示
+    await assert.rejects(
+      loadSnackArtwork({
+        createImage() {
+          const el = {
+            onload: null,
+            onerror: null,
+            set src(_value) {
+              queueMicrotask(() => el.onerror?.());
+            },
+          };
+          return el;
+        },
+        createCanvas: makeMockCanvas,
+      })
+    );
+  } finally {
+    globalThis.document = prevDoc;
+  }
 });
